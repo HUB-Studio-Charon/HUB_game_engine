@@ -14,6 +14,7 @@
 //   if (scenes.switchScene("level_1").ok)
 //       applyScene(scenes.current());   // 宿主：重置角色位置 / 应用参数覆盖
 
+#include <cassert>
 #include <functional>
 #include <optional>
 #include <string>
@@ -71,10 +72,11 @@ public:
     }
 
     int sceneCount() const { return static_cast<int>(scenes_.size()); }
-    const SceneDef& sceneAt(int i) const { return scenes_[i]; }
+    const SceneDef& sceneAt(int i) const { assert(i >= 0 && i < sceneCount()); return scenes_[i]; }
 
     // 切换到指定场景：先触发当前场景 onExit（若已启动），再进入目标 onEnter。
-    // 首次调用（尚无当前场景）视为「开局」，不触发任何 onExit。
+    // 首次调用（尚无当前场景）视为「开局」，不触发任何 onExit；
+    // 传入当前场景 id 为空操作（两个钩子都不触发）。
     // 成功后宿主应取 current() 的 spawn / overrides 注入角色与相机。
     SwitchResult switchScene(const std::string& id) {
         if (scenes_.empty()) return {false, -1, "no_scenes"};
@@ -82,6 +84,7 @@ public:
         for (int i = 0; i < sceneCount(); i++)
             if (scenes_[i].id == id) { idx = i; break; }
         if (idx < 0) return {false, -1, "unknown_scene"};
+        if (idx == current_) return {true, idx, ""};  // 当前场景短路
 
         if (current_ >= 0 && scenes_[current_].onExit)
             scenes_[current_].onExit();
@@ -95,7 +98,10 @@ public:
     int  currentIndex() const { return current_; }
 
     // 当前场景；调用前确保 hasCurrent()
-    const SceneDef& current() const { return scenes_[current_]; }
+    const SceneDef& current() const {
+        assert(current_ >= 0 && current_ < sceneCount());
+        return scenes_[current_];
+    }
 
     // 玩家重生：宿主在角色死亡时调用（死亡计数 +1），
     // 随后取 spawnPoint() 重置自己的角色位置与状态。

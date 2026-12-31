@@ -85,15 +85,18 @@ camera.setWorldBounds({0, 0}, {2000, 800});        // 地图范围，视野不�
 camera.setLerp(0.12f);                             // 跟随紧度
 
 // 传入角色中心与速度，完成平滑跟随 + 前瞻 + 震屏衰减
-camera.update(player.state.pos, player.state.vel);
+// camera.h 与 move.h 相互独立：cam::Vec2 与全局 Vec2 需手动逐字段转换
+camera.update({player.state.pos.x, player.state.pos.y},
+              {player.state.vel.x,  player.state.vel.y});
 ```
 
 ### 坐标转换
 
 ```cpp
-Vec2 screen = camera.worldToScreen(worldPos);     // 世界 -> 屏幕
-Vec2 world  = camera.screenToWorld(mousePos);     // 屏幕 -> 世界
-Vec2 offset = camera.offset();                    // 渲染平移量（含震屏偏移）
+// 注意：这里的参数与返回值都是 cam::Vec2；与 move.h 混用时先逐字段转换
+cam::Vec2 screen = camera.worldToScreen(worldPos);     // 世界 -> 屏幕
+cam::Vec2 world  = camera.screenToWorld(mousePos);     // 屏幕 -> 世界
+cam::Vec2 offset = camera.offset();                    // 渲染平移量（含震屏偏移）
 cam::AABB view = camera.viewAABB();               // 当前视野的世界区域（裁剪/加载用）
 ```
 
@@ -101,7 +104,7 @@ cam::AABB view = camera.viewAABB();               // 当前视野的世界区域
 
 ```cpp
 camera.shake(0.8f);          // 触发震屏（强度 0~1，随帧衰减）
-camera.snapTo(player.state.pos);  // 瞬移到角色位置（关卡通关、读档时用）
+camera.snapTo({player.state.pos.x, player.state.pos.y});  // 瞬移到角色位置（关卡通关、读档时用）
 camera.reset();                     // 回到原点
 ```
 
@@ -159,7 +162,7 @@ void applyScene(const ps::SceneDef& def) {
     if (ov.jumpSpeed)    player.params.jumpSpeed    = *ov.jumpSpeed;
     if (ov.maxJumps)     player.params.maxJumps     = *ov.maxJumps;
 
-    camera.snapTo(player.state.pos);   // cam::Camera
+    camera.snapTo({player.state.pos.x, player.state.pos.y});  // cam::Camera
 }
 ```
 
@@ -179,6 +182,10 @@ if (player.state.pos.y > killY) {
 ```cpp
 #include "move.h"
 #include "camera.h"
+#include "player_scene.h"
+
+// 全局 Vec2 与 cam::Vec2 是不同类型，宿主写转换 helper
+cam::Vec2 asCam(const Vec2& v) { return {v.x, v.y}; }
 
 MyWorld    world;
 MoveComponent player;
@@ -199,7 +206,7 @@ while (running) {
     player.update(readInput(), &world);
 
     // 2. 移动 -> 镜头
-    camera.update(player.state.pos, player.state.vel);
+    camera.update(asCam(player.state.pos), asCam(player.state.vel));
 
     // 3. 渲染：先平移镜头，再画视野内的瓦片与角色
     renderer.translate(camera.offset());

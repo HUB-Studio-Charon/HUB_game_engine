@@ -5,7 +5,6 @@
 
 #include <cmath>
 #include <algorithm>
-#include <cstdint>
 
 // 二维向量
 struct Vec2 {
@@ -73,9 +72,7 @@ struct AABB {
     }
 
     constexpr AABB operator+(const Vec2& delta) const {
-        AABB r = *this;
-        r.center += delta;
-        return r;
+        return {center + delta, halfSize};
     }
 };
 
@@ -179,7 +176,7 @@ public:
         return false;
     }
 
-    // 着地 / 离地回调（外部碰撞后调用）
+    // 着地 / 离地状态 setter（resolveCollision 内部也会调用）
     void onLanded() {
         state.onGround = true;
         state.inAir    = false;
@@ -219,18 +216,18 @@ private:
     }
 
     void doJump(const InputState& in, float dt) {
-        // coyote time：落地即刷新宽限帧，离地后按 dt 递减
+        // coyote time：落地即刷新宽限帧，离地后按经过帧数递减
         if (state.onGround) {
             state.coyoteT = params.coyoteFrames;
         } else if (state.coyoteT > 0) {
-            state.coyoteT = static_cast<int>(state.coyoteT * dt);
+            state.coyoteT = static_cast<int>(state.coyoteT - dt);
         }
 
         // 跳跃缓冲：刚按下跳键时记入缓冲帧
         if (in.jump && !prevJump) {
             state.jumpBufT = params.jumpBufferFrames;
         } else if (state.jumpBufT > 0) {
-            state.jumpBufT = static_cast<int>(state.jumpBufT * dt);
+            state.jumpBufT = static_cast<int>(state.jumpBufT - dt);
         }
 
         // 缓冲帧与宽限帧同时满足才真正起跳
