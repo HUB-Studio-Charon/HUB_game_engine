@@ -8,9 +8,10 @@
 | 文件 | 说明 |
 | --- | --- |
 | `move.h` | 平台跳跃移动组件（全局命名空间） |
-| `camera.h` | 平滑跟随相机（`cam` 命名空间，与 `move.h` 互相独立） |
+| `camera.h` | 平滑跟随相机（`cam` 命名空间） |
+| `player_scene.h` | 玩家场景（关卡）切换与重生（`ps` 命名空间） |
 
-两个头文件互不引入，可在同一工程中同时使用，类型命名空间不冲突。
+各头文件互不引入（自包含，仅依赖标准库），可在同一工程中同时使用，基本类型用各自命名空间隔离，互不冲突。
 
 ## 约定
 
@@ -113,6 +114,66 @@ camera.reset();                     // 回到原点
 | `shakeMaxMag` / `shakeDecay` | 8 / 0.90 | 震屏最大振幅 / 每帧衰减 |
 | `margin` | 0 | 相机可超出世界边缘的缓冲像素 |
 
+## player_scene.h — 关卡 / 场景切换
+
+类似 Godot 的场景系统：每个关卡是一个「玩家场景」，`ps::SceneSwitcher` 负责
+切换、进入 / 离开钩子与死亡重生。本文件不引入 `move.h`，切换完成后由宿主把
+新场景的出生点与参数覆盖注入角色组件与相机。
+
+### 注册与切换
+
+```cpp
+#include "player_scene.h"
+
+ps::SceneSwitcher scenes;
+
+scenes.addScene({
+    "level_1", "平原", ps::Vec2{50, 50},
+    ps::ParamOverrides{},            // 用默认手感
+    []{ /* 进入：建关卡、设相机边界 */ },
+    []{ /* 离开：存档 */ }
+});
+
+ps::ParamOverrides space;            // 太空关：低重力、轻跳跃
+space.gravity = 0.25f;
+space.jumpSpeed = 7.0f;
+scenes.addScene({"level_2", "太空", ps::Vec2{10, 10}, space, nullptr, nullptr});
+
+if (scenes.switchScene("level_1").ok)
+    applyScene(scenes.current());
+```
+
+### 应用场景到角色
+
+`ps::Vec2` 与 `move.h` 的全局 `Vec2` 需手动转换；参数覆盖逐字段应用
+（只覆盖设置的字段）：
+
+```cpp
+void applyScene(const ps::SceneDef& def) {
+    player.state.pos = {def.spawn.x, def.spawn.y};
+    player.state.vel = {0, 0};
+
+    const auto& ov = def.overrides;
+    if (ov.gravity)      player.params.gravity      = *ov.gravity;
+    if (ov.maxFallSpeed) player.params.maxFallSpeed = *ov.maxFallSpeed;
+    if (ov.jumpSpeed)    player.params.jumpSpeed    = *ov.jumpSpeed;
+    if (ov.maxJumps)     player.params.maxJumps     = *ov.maxJumps;
+
+    camera.snapTo(player.state.pos);   // cam::Camera
+}
+```
+
+### 死亡与重生
+
+```cpp
+if (player.state.pos.y > killY) {
+    scenes.respawn();              // 死亡计数 +1
+    player.state.reset();
+    applyScene(scenes.current());  // 回到出生点
+}
+// scenes.deaths() 查询累计死亡数（跨场景不重置）
+```
+
 ## 组合用法（最小示例）
 
 ```cpp
@@ -126,6 +187,12 @@ cam::Camera   camera;
 player.state.pos = {50, 50};
 camera.params.viewportSize = {1280, 720};
 camera.setWorldBounds({0, 0}, {2000, 800});
+
+// 开局：进入第一个玩家场景
+ps::SceneSwitcher scenes;
+scenes.addScene({"level_1", "平原", ps::Vec2{50, 50}, ps::ParamOverrides{}, nullptr, nullptr});
+scenes.switchScene("level_1");
+player.state.pos = {scenes.current().spawn.x, scenes.current().spawn.y};
 
 while (running) {
     // 1. 输入 -> 移动
